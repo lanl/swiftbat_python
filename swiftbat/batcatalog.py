@@ -31,7 +31,9 @@ import re
 
 class BATCatalog:
     filebasename = "recent_bcttb.fits.gz"
-    thisdir = Path(__file__).parent
+    thisdir = (
+        Path(__file__).parent / "localdata"
+    )  # Swift has re-entered; the catalog is final
 
     def __init__(self, catalogfilename=None):
         self.cattable = self._cattable(catalogfilename=catalogfilename)
@@ -119,9 +121,8 @@ class BATCatalog:
 
     @lru_cache(maxsize=0)
     def _cattable(self, catalogfilename=None):
-        # Recent catalog file e.g.
-        # wget https://heasarc.gsfc.nasa.gov/FTP/swift/data/trend/2021_05/bat/bcatalog/sw03110986012bcttb.fits.gz -O recent_bcttb.fits.gz
-        # Currently  2021_09  0654020283
+        # Final catalog file, from
+        # https://heasarc.gsfc.nasa.gov/FTP/swift/data/trend/2026_10/bat/bcatalog/sw05001178001bcttb.fits.gz
         if catalogfilename is None:
             catalogfilename = self.thisdir.joinpath(self.filebasename)
         catalog = fits.getdata(catalogfilename)

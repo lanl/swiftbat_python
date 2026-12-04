@@ -1,5 +1,23 @@
 # Changes for swiftbat_python
 
+## Unreleased
+- Swift has re-entered, so the clock-correction file, BAT catalog, and TLE archive are final.
+  The last versions from HEASARC (clock v175, catalog `sw05001178001bcttb`, TLE archive epoch 26307.89)
+  are shipped in `swiftbat/localdata/`.
+- Removed the code that checked these files for staleness and downloaded replacements
+  (`clockErrData.updateclockfiles`, `orbit.updateTLE`, the `~/.swift` and `/tmp` caches).
+  The clock file is no longer searched for in `~/.swift/swiftclock` etc.
+- Added `swiftbat.data`: trigger records from HEASARC's `swifttdrss` table (via TAP) and URLs of TDRSS
+  time-tagged-event files (ported from the abandoned `getdata` branch).
+- Swift TOO API pointing queries now give up after 30 s (`swinfo.TOO_TIMEOUT_S`, was swifttools' 120 s) and
+  `PointingEntry.listfortimes` prints why the query failed and suggests `-a` instead of silently returning nothing.
+- `swinfo`: removed the `-P/--ppst` option (it was parsed but never used); fixed `--attitude` (was only
+  recognized as `-attitude`); `swinfo` with no time argument now says so and prints the usage instead of
+  producing no output.
+- Require `swifttools>=4` (otherwise some resolvers pick antique `boto3`/`six` versions that cannot be imported).
+- `generaldir` classes renamed to PEP8 style (`HTTPDir`, `GeneralDir`, `FTPDir`, `LocalDir`);
+  the old names remain as aliases. `matchPath` no longer fails when `matchdict` is omitted.
+
 ## v 0.1.7 2026-08-15
 - Updated from old setup.py to pyproject.toml
 - Fixed timezone aware vs naive comparison in clockfile freshness test.

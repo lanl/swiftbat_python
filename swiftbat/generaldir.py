@@ -42,7 +42,7 @@ def subTemplate(
     return s
 
 
-class generalDir:
+class GeneralDir:
     _rewildsplitter = re.compile(
         r"""(?P<unwild>(/*[^$/]+[/]+)*)(?P<firstwild>[^/]*)/*(?P<restwild>.*)"""
     )
@@ -104,6 +104,10 @@ class generalDir:
         # print("subpath = ",subpath)
         if subpath == None:
             subpath = ""
+        if matchdict is None:
+            matchdict = {}
+        if regexdict is None:
+            regexdict = {}
         (unwild, firstwild, restwild) = self._splitAndSub(
             wildpath, matchdict, regexdict
         )
@@ -183,7 +187,7 @@ class generalDir:
         )
 
 
-class httpDir(generalDir):
+class HTTPDir(GeneralDir):
     """HTTP specialization for the directory generalization
     Works on apache servers with autoindex generation
     A directory is read by reading from its URL with a trailing /.  (Reading without
@@ -215,7 +219,7 @@ class httpDir(generalDir):
     def __init__(self, url):
         if not self.validurlmatch.search(url):
             raise RuntimeError("Not an http url: %s" % url)
-        generalDir.__init__(self, url)
+        GeneralDir.__init__(self, url)
         self.filecache = {}
         self.dircache = {}
         # print("HTTP works on %s", url)
@@ -244,7 +248,7 @@ class httpDir(generalDir):
         return os.path.join(self.url, urlrelativepathname)
 
 
-class ftpDir(generalDir):
+class FTPDir(GeneralDir):
     _filelinematch = re.compile(
         r"""(?<=^-[r-][w-].[r-][w-].r..\s).+$""", re.MULTILINE | re.IGNORECASE
     )
@@ -256,7 +260,7 @@ class ftpDir(generalDir):
     def __init__(self, url):
         if not re.compile("ftp://", re.IGNORECASE).search(url):
             raise RuntimeError("Not a valid ftp url: %s" % url)
-        generalDir.__init__(self, url)
+        GeneralDir.__init__(self, url)
 
     def files(self, subdir=""):
         lines = self.getMatches(subdir + "/", self._filelinematch)
@@ -267,7 +271,7 @@ class ftpDir(generalDir):
         return [self._namematch.findall(l.strip())[0] for l in lines]
 
 
-class localDir(generalDir):
+class LocalDir(GeneralDir):
     def __init__(self, url):
         # print("Trying %s as local file" % url)
         nofileurl = re.compile(r"""(?<=FILE://)([^>]*)""", re.IGNORECASE).findall(url)
@@ -275,7 +279,7 @@ class localDir(generalDir):
             self.dirname = os.path.realpath(nofileurl[0])
         else:
             self.dirname = os.path.realpath(url)
-        generalDir.__init__(self, "FILE://" + self.dirname)
+        GeneralDir.__init__(self, "FILE://" + self.dirname)
 
     def dirs(self, subdir=""):
         d = os.path.join(self.dirname, subdir)
@@ -341,8 +345,15 @@ class localDir(generalDir):
         return os.path.join(self.dirname, urlrelativepathname)
 
 
+# Backward-compatible names from before the classes were renamed to PEP8 style
+generalDir = GeneralDir
+httpDir = HTTPDir
+ftpDir = FTPDir
+localDir = LocalDir
+
+
 def getDir(url):
-    for trialclass in (httpDir, ftpDir, localDir):
+    for trialclass in (HTTPDir, FTPDir, LocalDir):
         # print("trying ", trialclass)
         try:
             return trialclass(url)
@@ -379,8 +390,6 @@ def main():
     for url in (
         "https://heasarc.gsfc.nasa.gov/FTP/swift/data/",
         "https://heasarc.gsfc.nasa.gov/FTP/swift/data/obs/2005_04",
-        # 'http://swift.gsfc.nasa.gov/SDC/data/local/data1/data', # Previous location of quicklook
-        # 'https://swift.gsfc.nasa.gov/data/swift/'  # No longer works (gives a page instead of a dir listing)
     ):
         print(url)
         archive = getDir(url)
@@ -394,7 +403,6 @@ def main():
     # print(archdir.matchPath("","sw${seqnum}.023"+"/"+cache.typepatterns['pob.cat']+'${CODINGSUFFIXES}',{},cache.regexdict))
     # print(archdir.matchPath("",cache.hierdict['DIRPATTERN']+"/"+cache.typepatterns['pob.cat']+'${CODINGSUFFIXES}',{},cache.regexdict))
     if len(sys.argv) <= 1:
-        # dive("http://swift.gsfc.nasa.gov/SDC/data/local/data1/data/", 2)
         # dive("file:///tmp", 3)
         # dive("ftp://anonymous:palmer%40lanl.gov@heasarc.gsfc.nasa.gov/swift/data/", 2)
         # print(swiftCache()

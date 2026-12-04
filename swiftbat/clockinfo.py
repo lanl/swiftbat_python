@@ -1,9 +1,4 @@
-import os
-import sys
-import glob
-import datetime
 from pathlib import Path
-from .generaldir import httpDir
 from astropy.io import fits
 
 
@@ -50,17 +45,15 @@ caveat_time = 86400 * 90  # print a caveat if UTCF is more than 90 days stale
 
 
 class clockErrData:
-    clockurl = "https://heasarc.gsfc.nasa.gov/FTP/swift/calib_data/sc/bcf/clock/"
-    clockhost = "heasarc.gsfc.nasa.gov"
-    clockhostdir = "/caldb/data/swift/mis/bcf/clock/"
-    clockfile_regex = r"swclockcor20041120v\d*.fits"
+    """Swift clock correction (UTCF) table.
+
+    Swift has re-entered, so the clock correction file is final.  The last
+    version retrieved from HEASARC (CALDB swclockcor20041120v*.fits) is shipped
+    in swiftbat/localdata and is never refreshed.
+    """
+
+    localdatadir = Path(__file__).parent / "localdata"
     clockfilepattern = "swclockcor20041120v*.fits"
-    # FIXME this should be derived from the dotswift params
-    clocklocalsearchpath = [
-        "/opt/data/Swift/swift-trend/clock",
-        os.path.expanduser("~/.swift/swiftclock"),
-        "/tmp/swiftclock",
-    ]
 
     def __init__(self):
         try:
@@ -104,79 +97,9 @@ class clockErrData:
         )
         return -tcorr, caveats
 
-    def updateclockfiles(self, clockdir, ifolderthan_days=30, test_days=7):
-        """
-        Update the clock files if the current clockfile is old and we haven't checked recently for new ones
-        :param clockdir:
-        :param ifolderthan_days:
-        :param test_days:
-        :return:
-        """
-        testfile = os.path.join(clockdir, "clocktest")
-        try:
-            clockfile = sorted(
-                list(glob.glob(os.path.join(clockdir, self.clockfilepattern)))
-            )[-1]
-            age = datetime.datetime.now(datetime.UTC) - datetime.datetime.fromtimestamp(
-                os.path.getmtime(clockfile), tz=datetime.UTC
-            )
-            if age.total_seconds() < (86400 * ifolderthan_days):
-                return
-            # Check no more than once a week
-            testage = datetime.datetime.now(
-                datetime.UTC
-            ) - datetime.datetime.fromtimestamp(
-                os.path.getmtime(testfile), tz=datetime.UTC
-            )
-            if testage.total_seconds() < (86400 * test_days):
-                return
-        except IndexError:
-            pass
-        try:
-            clockremotedir = httpDir(self.clockurl)
-            clockremote = sorted(clockremotedir.getMatches("", self.clockfile_regex))[
-                -1
-            ]
-            locallatest = Path(clockdir).joinpath(Path(clockremote).name)
-            clockremotedir.copyToFile(clockremote, locallatest)
-            open(testfile, "w").write(" ")  # touch
-        except Exception as e:
-            print(e, file=sys.stdout)
-
     def clockfile(self):
-        for clockdir in self.clocklocalsearchpath:
-            # Directory must exist and have readable clock files in it.
-            if os.path.exists(clockdir):
-                try:
-                    clockfile = sorted(
-                        list(glob.glob(os.path.join(clockdir, self.clockfilepattern)))
-                    )[-1]
-                    clockdata = fits.getdata(clockfile)
-                except:
-                    continue
-                break
-        else:
-            for clockdir in self.clocklocalsearchpath:
-                if os.path.exists(os.path.dirname(clockdir)):
-                    # If the parent exists, it is ok to add the clockdir to it if possible,
-                    # but don't want to build a whole new directory tree
-                    try:
-                        os.mkdir(clockdir)
-                        break
-                    except:
-                        pass
-            else:
-                try:
-                    os.makedirs(
-                        clockdir
-                    )  # Force directory to exist in the temp directory
-                except FileExistsError:
-                    pass
-        self.updateclockfiles(clockdir)
-        clockfile = sorted(
-            list(glob.glob(os.path.join(clockdir, self.clockfilepattern)))
-        )[-1]
-        return clockfile
+        """The newest bundled clock correction file"""
+        return str(sorted(self.localdatadir.glob(self.clockfilepattern))[-1])
 
 
 def utcf(met, printCaveats=True, returnCaveats=False):

@@ -41,12 +41,10 @@ import functools
 from pathlib import Path
 import re
 import datetime
-import shutil
 import glob
 import gzip
 import traceback
 import getopt
-import time
 from . import swutil
 from .clockinfo import utcf
 from . import sftime, sfts, loadsfephem
@@ -60,7 +58,6 @@ from io import StringIO
 from functools import lru_cache as __lru_cache
 import swifttools.swift_too as swto
 from urllib.request import urlopen, quote
-from swiftbat import generaldir
 import skyfield.api as sf_api
 from skyfield.trigonometry import position_angle_of as sf_position_angle_of
 from skyfield.positionlib import ICRF as sf_ICRF
@@ -104,7 +101,9 @@ sqlite3.register_converter("boolean", convert_boolean)
 execdir = os.path.dirname(os.path.abspath(os.path.realpath(__file__)))
 
 basecatalog = os.path.join(execdir, "catalog")
-fitscatalog = os.path.join(execdir, "recent_bcttb.fits.gz")
+# Swift has re-entered: these data files are final and shipped with the package
+localdatadir = os.path.join(execdir, "localdata")
+fitscatalog = os.path.join(localdatadir, "recent_bcttb.fits.gz")
 # FIXME should be handled by dotswift
 catalogdir = "/opt/data/Swift/analysis/sourcelist"
 newcatalogfile = os.path.join(catalogdir, "newcatalog")
@@ -120,16 +119,8 @@ cataloglist = [
 
 ydhms = "%Y-%j-%H:%M:%S"
 
-# TLEpattern = ["ftp://heasarc.gsfc.nasa.gov/swift/data/obs/%Y_%m/",".*","auxil","SWIFT_TLE_ARCHIVE.*.gz"]
-TLEpattern = [
-    "https://heasarc.gsfc.nasa.gov/FTP/swift/data/obs/%Y_%m/",
-    ".*",
-    "auxil",
-    "SWIFT_TLE_ARCHIVE.*.gz",
-]
-
-tlefile = "/tmp/latest_swift_tle.gz"
-tlebackup = os.path.expanduser("~/.swift/recent_swift_tle.gz")
+# Last TLE archive retrieved from HEASARC; Swift has re-entered so it will not be updated
+tlefilepattern = "SWIFT_TLE_ARCHIVE*.gz"
 
 radecnameRE = re.compile(r"""^(?P<rastring>[0-9.]+)_+(?P<decstring>([-+]*[0-9.]+))$""")
 
@@ -137,6 +128,9 @@ ipntimeRE = re.compile(
     r"""'(?P<mission>[^']+)'\s*'(?P<d>[ 0-9]+)/(?P<m>[ 0-9]+)/(?P<y>[ 0-9]+)'\s+(?P<s>[0-9.]+)"""
 )
 
+
+# Give up on a Swift TOO API (pointing info) request after this many seconds
+TOO_TIMEOUT_S = 30
 
 verbose = False  # Verbose controls diagnositc output
 terse = False  # Terse controls the format of ordinary output
@@ -200,17 +194,21 @@ class orbit:
     def __init__(self):
         self.getTLE()
 
+    @staticmethod
+    def tlefile():
+        """The newest bundled TLE archive"""
+        tlefiles = sorted(Path(localdatadir).glob(tlefilepattern))
+        if not tlefiles:
+            raise LookupError(f"No TLE archive in {localdatadir}")
+        return tlefiles[-1]
+
     def getTLE(self):
         # TLE in this case is Two Line Element, not 3
         global verbose
+        tlefile = self.tlefile()
         if verbose:
-            print("Updating TLE")
-        self.updateTLE()
-        if verbose:
-            print("Reading TLE from %s" % (tlefile))
-        allTLE = gzip.open(
-            tlefile, "rt" if sys.version_info.major == 3 else "r"
-        ).readlines()
+            print("Reading TLE from %s" % (tlefile,))
+        allTLE = gzip.open(tlefile, "rt").readlines()
         # Some TLE files seem to have additional blank lines
         # Actually, what they have is \r\n in some cases and \n in others
         # Nevertheless, put this in in case they change the format
@@ -270,60 +268,6 @@ class orbit:
 
     def satname(self):
         return self._tleByTime[0][1][0]
-
-    def updateTLE(self, maxage_days=10):
-        global verbose
-        try:
-            if not Path(tlefile).exists():
-                if Path(tlebackup).exists():
-                    shutil.copyfile(tlebackup, tlefile)
-                    shutil.copystat(tlebackup, tlefile)
-            checksecs = time.mktime(
-                (
-                    datetime.datetime.now(datetime.UTC)
-                    + datetime.timedelta(days=-maxage_days)
-                ).timetuple()
-            )
-            if os.stat(tlefile).st_mtime > checksecs:
-                return  # The TLE file exists and is less than maxage
-        except:
-            pass
-        tlematch = re.compile(TLEpattern[-1])
-        for url_month in (
-            datetime.datetime.now(datetime.UTC).strftime(TLEpattern[0]),
-            (datetime.datetime.now(datetime.UTC) - datetime.timedelta(30)).strftime(
-                TLEpattern[0]
-            ),
-        ):
-            try:
-                if verbose:
-                    print("Trying to get TLE from %s" % (url_month,))
-                httpdir = generaldir.httpDir(url_month)
-                obsmonth = httpdir.dirs()
-                obsmonth.reverse()
-                for obs in obsmonth:
-                    auxfiles = httpdir.files(obs + "/auxil")
-                    for f in auxfiles:
-                        if tlematch.match(f):
-                            if verbose:
-                                print("Copying TLEs from " + obs + "/auxil/" + f)
-                            httpdir.copyToFile(obs + "/auxil/" + f, tlefile)
-                            try:
-                                # Cache the most recent TLE file
-                                shutil.copyfile(tlefile, tlebackup)
-                            except:
-                                pass
-                            return
-            except Exception as e:
-                pass
-        try:
-            if verbose:
-                print("Using old verion of Swift TLE from " + tlebackup)
-            shutil.copyfile(tlebackup, tlefile)
-            shutil.copystat(tlebackup, tlefile)
-            return
-        except:
-            raise LookupError("Could not find a recent TLE file")
 
 
 # Source, initialized from a data string from the catalog files
@@ -861,19 +805,39 @@ class PointingEntry:
             result.append(pointent)
         return result
 
+    @staticmethod
+    def _query(**kwargs) -> swto.ObsQuery:
+        """Submit an ObsQuery to the Swift TOO API, giving up after TOO_TIMEOUT_S
+
+        swifttools submits a query as soon as it is created, with a 2 minute timeout.
+        Create it without submitting, shorten the timeout, then submit.
+        """
+        query = swto.ObsQuery(autosubmit=False, **kwargs)
+        query._timeout = TOO_TIMEOUT_S
+        query.submit()
+        return query
+
     @classmethod
     def listfortimes(cls, times: list[datetime.datetime], allinrange=False):
         if allinrange:
             begin = min(times)
             end = max(times)
-            queries = [swto.ObsQuery(begin=begin, end=end)]
+            queries = [cls._query(begin=begin, end=end)]
         else:
-            queries = [swto.ObsQuery(begin=t) for t in times]
+            queries = [cls._query(begin=t) for t in times]
 
         result = []
         for query in queries:
-            if query.submit() or query.status.status == "Accepted":
+            if query.status.status == "Accepted":
                 result.extend(cls.listfromquery(query))
+            else:
+                reasons = "; ".join(query.status.errors) or "no reason given"
+                print(
+                    f"Could not get pointing info from the Swift TOO API "
+                    f"({query.submit_url}): query {query.status.status}: {reasons}.\n"
+                    f'  Use -a "ra dec roll" to give the attitude instead.',
+                    file=sys.stderr,
+                )
         return result
 
     def __str__(self):
@@ -924,9 +888,6 @@ def usage(progname):
         "        -f --format '%Y-%m-%dT%H:%M:%S' use given time format.  (Example is default)"
     )
     print(
-        "        -P --ppst   ppstfile            use local PPST file instead of getting from web"
-    )
-    print(
         '        -a --attitude "ra dec roll"     manually include an attitude rather than PPST'
     )
     print(
@@ -947,7 +908,6 @@ def swinfo_main(argv=None, debug=None):
         argv = sys.argv
     sources = []
     orbits = False
-    ppstfile = []
     timerange = False
     visible_only = False
     timestep = 0
@@ -970,7 +930,7 @@ def swinfo_main(argv=None, debug=None):
     try:
         opt, timeargs = getopt.gnu_getopt(
             argv[1:],
-            "vos:Sxp:tcf:P:a:h",
+            "vos:Sxp:tcf:a:h",
             [
                 "verbose",
                 "terse",
@@ -985,7 +945,6 @@ def swinfo_main(argv=None, debug=None):
                 "steptime=",
                 "clipboard",
                 "format=",
-                "ppst=",
                 "attitude=",
                 "notice",
                 "help",
@@ -1051,9 +1010,7 @@ def swinfo_main(argv=None, debug=None):
                 except:
                     print("Could not add source at position " + v)
                     return
-            elif o in ("-P", "--ppst"):
-                ppstfile.append(v)
-            elif o in ("-a", "-attitude"):
+            elif o in ("-a", "--attitude"):
                 vsplit = v.translate(split_translate).split()
                 try:
                     ra = float(vsplit[0])
@@ -1100,10 +1057,10 @@ def swinfo_main(argv=None, debug=None):
         if debug:
             debug.write("Arguments processed\n")
 
-        # thePointingTable = pointingTable(ppstfile)
-
-        if debug:
-            debug.write("Pointing table received \n")
+        if not metvalues:
+            print("No time given: supply at least one MET or date/time argument.")
+            usage(argv[0])
+            return
 
         if timerange:
             pytimes = (

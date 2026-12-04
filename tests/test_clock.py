@@ -1,11 +1,8 @@
-import datetime
 import unittest
+from pathlib import Path
 
 import swiftbat
 from swiftbat.clockinfo import clockErrData
-from pathlib import Path
-import tempfile
-import datetime
 
 
 class ClockTestCase(unittest.TestCase):
@@ -20,12 +17,12 @@ class ClockTestCase(unittest.TestCase):
             utcf_returned = swiftbat.utcf(t)
             self.assertAlmostEqual(utcf_returned, utcf_expected, places=3)
 
-    def test_clock_download(self):
-        clockerrdata = clockErrData()
-        with tempfile.TemporaryDirectory() as tempclockdir:
-            clockerrdata.updateclockfiles(tempclockdir, ifolderthan_days=0)
-            file = next(Path(tempclockdir).glob("swclock*.fits"))
-            self.assertTrue(file.exists())
+    def test_clockfile_is_bundled(self):
+        """The clock file comes from the package, never from the network or ~/.swift"""
+        clockfile = Path(clockErrData().clockfile())
+        self.assertEqual(
+            clockfile.parent, Path(swiftbat.clockinfo.__file__).parent / "localdata"
+        )
 
 
 if __name__ == "__main__":

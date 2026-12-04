@@ -44,7 +44,7 @@ dependencies = [
     "numpy",
     "python-dateutil",
     "skyfield>=1.4",
-    "swifttools",
+    "swifttools>=4",
     "truststore>=0.10.4",
 ]
 
@@ -64,4 +64,4 @@ swinfo = "swiftbat.swinfo:swinfo_main"
 packages = ["swiftbat"]
 
 [tool.setuptools.package-data]
-swiftbat = ["catalog", "recent_bcttb.fits.gz"]
+swiftbat = ["catalog", "localdata/*"]
