@@ -1,6 +1,6 @@
 # Changes for swiftbat_python
 
-## Unreleased
+## v 0.2.0 2026-12-04
 - Swift has re-entered, so the clock-correction file, BAT catalog, and TLE archive are final.
   The last versions from HEASARC (clock v175, catalog `sw05001178001bcttb`, TLE archive epoch 26307.89)
   are shipped in `swiftbat/localdata/`.

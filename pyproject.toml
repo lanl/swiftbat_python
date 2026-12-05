@@ -22,7 +22,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "swiftbat"
-version = "0.1.7"
+version = "0.2.0"
 description = "Routines for dealing with data from BAT on the Neil Gehrels Swift Observatory"
 readme = "README.md"
 license = "BSD-3-Clause"
